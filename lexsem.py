@@ -21,41 +21,42 @@ import re
 from collections import Counter
 from nltk.corpus import wordnet as wn
 
+
 #################################
 def parse_arguments():
     '''Read arguments from a command line'''
     parser = argparse.ArgumentParser(description='lexical semantic relations in context')
     parser.add_argument(
-    '--train', default='', metavar='PATH', 
+        '--train', default='', metavar='PATH',
         help='File containing training data')
-    parser.add_argument(    
-    '--valid', default='', metavar='PATH', 
+    parser.add_argument(
+        '--valid', default='', metavar='PATH',
         help='File containing validation data')
     parser.add_argument(
-    '--test', default='', metavar='PATH', 
-        help='File containing test data')        
+        '--test', default='', metavar='PATH',
+        help='File containing test data')
     parser.add_argument(
-    '--stats', default='', metavar='PATH',
+        '--stats', default='', metavar='PATH',
         help='Print only data stats')
-    parser.add_argument(    
-    '--base', default='mfs', choices=['mfs', 'maj'], metavar='[mfs, maj]',
-        help='Baseline classifier')    
     parser.add_argument(
-    '-v', '--verbose', dest='v', default=0, type=int, metavar='N', 
+        '--base', default='mfs', choices=['mfs', 'maj'], metavar='[mfs, maj]',
+        help='Baseline classifier')
+    parser.add_argument(
+        '-v', '--verbose', dest='v', default=0, type=int, metavar='N',
         help='verbosity level of reporting')
     args = parser.parse_args()
     return args
-    
+
 
 #################################
 class Pair:
-    '''Class of a labeled pair of words in context 
+    '''Class of a labeled pair of words in context
        with the following instance variables:
        .index - the index of the pair in the dataset
        .lw    - left word
        .rw    - right word
        .ls    - left sentence
-       .rs    - right setnece 
+       .rs    - right setnece
        .lslc  - left sentence's left context
        .lsw   - left setence's word
        .lsrc  - left sentence's right context
@@ -63,8 +64,9 @@ class Pair:
        .rsw   - right setence's word
        .rsrc  - right sentence's right context
        .rel   - semantic relation
-       .cnf   - confidence 
+       .cnf   - confidence
     '''
+
     def __init__(self, index, problem):
         "Initialization from tab separated parts"
         self.index = index
@@ -72,67 +74,70 @@ class Pair:
         parts = problem.strip().split('\t')
         assert len(parts) == 6, "The problem {} is ill-formed".format(self.index)
         # define instance variables
-        (self.lw, self.rw) = parts[0:2] 
+        (self.lw, self.rw) = parts[0:2]
         left_triple = senx2triple(parts[2], 'x')
         right_triple = senx2triple(parts[3], 'y')
-        (self.lslc, self.lsw, self.lsrc) = left_triple 
+        (self.lslc, self.lsw, self.lsrc) = left_triple
         (self.rslc, self.rsw, self.rsrc) = right_triple
-        self.ls = ' '.join(left_triple) 
+        self.ls = ' '.join(left_triple)
         self.rs = ' '.join(right_triple)
         self.rel = parts[4]
         self.cnf = parts[5]
-        
+
+
 #################################
 def senx2triple(sen, tag):
-    '''Convert a sentence with <tag>word</tag> in a triple of 
+    '''Convert a sentence with <tag>word</tag> in a triple of
        a left context, a word, and a right context
-    ''' 
+    '''
     regex = '(.*)<{0}>(.+)</{0}>(.*)'.format(tag)
     m = re.match(regex, sen.strip())
     if not m:
         raise RuntimeError('{} is not <{}>-formatted properly'.format(sen, tag).encode('utf-8'))
     return (m.group(1).strip(), m.group(2).strip(), m.group(3).strip())
-    
+
 
 #################################
 def dataset_stats(pairs):
     '''Get the stats of the dataset'''
     total = len(pairs)
-    print "Number of pairs: {}".format(total)
+    print("Number of pairs: {}".format(total))
     # relation class distribution
-    print "Relation labels:" 
-    for (rel, frq) in Counter([ p.rel for p in pairs ]).most_common():
-        print "  {:>20}   {:>5}   {:>.1f}%".format(rel, frq, float(frq)*100/total)
-    # top 10 most frequent words   
-    print "10 most frequent words:"
-    words = [ p.lw for p in pairs ] + [ p.rw for p in pairs ]  
+    print("Relation labels:")
+    for (rel, frq) in Counter([p.rel for p in pairs]).most_common():
+        print("  {:>20}   {:>5}   {:>.1f}%".format(rel, frq, float(frq) * 100 / total))
+    # top 10 most frequent words
+    print("10 most frequent words:")
+    words = [p.lw for p in pairs] + [p.rw for p in pairs]
     for (w, frq) in Counter(words).most_common(10):
-        print "  {:>20}   {:>5}   {:>.1f}%".format(w, frq, float(frq)*100/(2*total))
+        print("  {:>20}   {:>5}   {:>.1f}%".format(w, frq, float(frq) * 100 / (2 * total)))
     return True
-    
+
+
 ##################################
 def file2pairs_labs(filepath):
     '''read problems as Pair objects from the file'''
     with codecs.open(filepath, 'r', 'utf-8') as f:
-        pairs = [ Pair(i, line) for (i, line) in enumerate(f, start=1) ]    
-        labels = [ p.rel for p in pairs ]
+        pairs = [Pair(i, line) for (i, line) in enumerate(f, start=1)]
+        labels = [p.rel for p in pairs]
     return (pairs, labels)
-    
-    
+
+
 ##################################
 def majority_baseline(p):
     '''Majority baseline.
        The baseline assigns the most frequent semantic relation to all pairs
-    '''    
-    return 'independent'     
-    
+    '''
+    return 'independent'
+
+
 ##################################
 def mfs_baseline(p):
     '''Most frequent sense baseline.
        The baseline assigns the most frequent sense to each word in a pair
        and based on wordnet finds out thee semantic relation between those senses
-    '''    
-    l_synsets = wn.synsets(p.lw) 
+    '''
+    l_synsets = wn.synsets(p.lw)
     r_synsets = wn.synsets(p.rw)
     # if not possible to find a MFS than output most frequent class
     if not (l_synsets or r_synsets):
@@ -141,14 +146,14 @@ def mfs_baseline(p):
     l_ss = l_synsets[0]
     r_ss = r_synsets[0]
     if l_ss == r_ss:
-        return 'equivalence' 
-    # check hypernyms and hyponyms 
-    #FIXME (only one step) no recursion
+        return 'equivalence'
+        # check hypernyms and hyponyms
+    # FIXME (only one step) no recursion
     if r_ss in l_ss.hypernyms():
         return 'forward_entailment'
     if l_ss in r_ss.hypernyms():
-        return 'reverse_entailment' 
-    # they are siblings
+        return 'reverse_entailment'
+        # they are siblings
     if set(l_ss.lowest_common_hypernyms(r_ss)) & set(l_ss.hypernyms()):
         return 'alternation'
     # other way related
@@ -156,59 +161,64 @@ def mfs_baseline(p):
     if l_ss in r_ss.member_holonyms() or r_ss in l_ss.member_holonyms():
         return 'other-related'
     # fall-back on the most frequent relation
-    return 'independent' 
-    
-##################################    
+    return 'independent'
+
+
+##################################
 def draw_matrix(matrix, labels):
     '''draw confusion matrix (gold, pred)'''
-    print '-'*70
-    print '{:>20} '.format('GOLD\\PRED')
+    print('-' * 70)
+    print('{:>20} '.format('GOLD\\PRED'))
     for i in labels:
-        print '{:>20} '.format(i),
+        print('{:>20} '.format(i), )
         for j in labels:
-            print '{:>4} '.format(matrix[(i,j)]),
-        print ''
-    print '-'*70
-    
-##################################    
+            print('{:>4} '.format(matrix[(i, j)]), )
+        print('')
+    print('-' * 70)
+
+
+##################################
 def f_score(matrix, label):
     '''Calculate the F-scores for a particular label'''
     (prec, rec) = (0, 0)
-    system_positives = sum([ count for ((gold, pred), count) in matrix.items() if pred == label ])
+    system_positives = sum([count for ((gold, pred), count) in matrix.items() if pred == label])
     true_positives = matrix[(label, label)]
-    all_positives = sum([ count for ((gold, pred), count) in matrix.items() if gold == label ]) 
-    f_score = 2*float(true_positives)/(system_positives + all_positives)
-    precision = float(true_positives)/system_positives if system_positives else 0  
-    recall = float(true_positives)/all_positives
-    return { 'f':f_score, 'p':precision, 'r':recall }     
-       
-##################################    
+    all_positives = sum([count for ((gold, pred), count) in matrix.items() if gold == label])
+    f_score = 2 * float(true_positives) / (system_positives + all_positives)
+    precision = float(true_positives) / system_positives if system_positives else 0
+    recall = float(true_positives) / all_positives
+    return {'f': f_score, 'p': precision, 'r': recall}
+
+
+##################################
 def evaluate(pred, gold, title=''):
     '''Compare predictions to gold standard'''
     if len(pred) != len(gold):
         raise RuntimeError('Predictions and gold length do not match')
     labels = sorted(set(pred + gold))
     # get confusion matrix and correct guesses
-    matrix = Counter() 
+    matrix = Counter()
     correct = 0
     for (i, p) in enumerate(pred):
         matrix.update([(gold[i], p)])
         correct += (p == gold[i])
     # get mean F-score, precision and recall
-    f_mean = 100*sum([ f_score(matrix, lab)['f'] for lab in labels ])/float(len(labels))   
-    p_mean = 100*sum([ f_score(matrix, lab)['p'] for lab in labels ])/float(len(labels))       
-    r_mean = 100*sum([ f_score(matrix, lab)['r'] for lab in labels ])/float(len(labels))
+    f_mean = 100 * sum([f_score(matrix, lab)['f'] for lab in labels]) / float(len(labels))
+    p_mean = 100 * sum([f_score(matrix, lab)['p'] for lab in labels]) / float(len(labels))
+    r_mean = 100 * sum([f_score(matrix, lab)['r'] for lab in labels]) / float(len(labels))
     # print matrix and accuracy
-    print '{:*^70}'.format(title) 
+    print('{:*^70}'.format(title))
     draw_matrix(matrix, labels)
-    accuracy = float(correct)*100/len(pred) 
-    print 'Accuracy = {:.1f}%'.format(accuracy)
-    print 'P_mean = {:.1f}%'.format(p_mean)
-    print 'R_mean = {:.1f}%'.format(r_mean)
-    print 'F_mean = {:.1f}%'.format(f_mean)
-    print '*'*70 
-    return { 'correct':correct, 'fmean':f_mean, 'pmean':p_mean, 'rmean':r_mean, 'matrix':matrix, 'accuracy':accuracy }        
-    
+    accuracy = float(correct) * 100 / len(pred)
+    print('Accuracy = {:.1f}%'.format(accuracy))
+    print('P_mean = {:.1f}%'.format(p_mean))
+    print('R_mean = {:.1f}%'.format(r_mean))
+    print('F_mean = {:.1f}%'.format(f_mean))
+    print('*' * 70)
+    return {'correct': correct, 'fmean': f_mean, 'pmean': p_mean, 'rmean': r_mean, 'matrix': matrix,
+            'accuracy': accuracy}
+
+
 ############# MAIN ###############
 if __name__ == '__main__':
     args = parse_arguments()
@@ -217,27 +227,18 @@ if __name__ == '__main__':
         dataset_stats(file2pairs_labs(args.stats)[0])
         sys.exit()
     # baseline
-    systems = { 'mfs':'mfs_baseline', 'maj':'majority_baseline' }
+    systems = {'mfs': 'mfs_baseline', 'maj': 'majority_baseline'}
     if args.base:
         baseline = globals()[systems[args.base]]
         if args.train:
             (train_pairs, gold_train) = file2pairs_labs(args.train)
-            pred_train = [ baseline(pair) for pair in train_pairs ]
+            pred_train = [baseline(pair) for pair in train_pairs]
             evaluate(pred_train, gold_train, title=' TRAIN ')
         if args.valid:
             (valid_pairs, gold_valid) = file2pairs_labs(args.valid)
-            pred_valid = [ baseline(pair) for pair in valid_pairs ]
+            pred_valid = [baseline(pair) for pair in valid_pairs]
             evaluate(pred_valid, gold_valid, title=' VALID ')
         if args.test:
             (test_pairs, gold_test) = file2pairs_labs(args.test)
-            pred_test = [ baseline(pair) for pair in test_pairs ]
+            pred_test = [baseline(pair) for pair in test_pairs]
             evaluate(pred_test, gold_test, title=' TEST ')
-        
-                 
-            
-            
-            
-            
-            
-
-
