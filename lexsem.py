@@ -8,9 +8,9 @@ Contact: L.Abzianidze{at}rug.nl for details
 '''
 # usage: 
 # run unsupervised baseline on the train and validation datasets
-# python lexsem.py --base mfs --train train.tsv  --valid validation.tsv
+# python3 lexsem.py --base mfs --train train.tsv  --valid validation.tsv
 # get statistics about datasets
-# python lexsem.py --stats  train.tsv
+# python3 lexsem.py --stats  train.tsv
 
 from __future__ import unicode_literals
 import os
@@ -20,6 +20,8 @@ import argparse
 import re
 from collections import Counter
 from nltk.corpus import wordnet as wn
+from nltk.wsd import lesk
+from pywsd.lesk import *
 
 
 #################################
@@ -39,7 +41,7 @@ def parse_arguments():
         '--stats', default='', metavar='PATH',
         help='Print only data stats')
     parser.add_argument(
-        '--base', default='mfs', choices=['mfs', 'maj'], metavar='[mfs, maj]',
+        '--base', default='mfs', choices=['mfs', 'maj', 'f'], metavar='[mfs, maj, f]',
         help='Baseline classifier')
     parser.add_argument(
         '-v', '--verbose', dest='v', default=0, type=int, metavar='N',
@@ -56,12 +58,12 @@ class Pair:
        .lw    - left word
        .rw    - right word
        .ls    - left sentence
-       .rs    - right setnece
+       .rs    - right sentence
        .lslc  - left sentence's left context
-       .lsw   - left setence's word
+       .lsw   - left sentence's word
        .lsrc  - left sentence's right context
        .rslc  - right sentence's left context
-       .rsw   - right setence's word
+       .rsw   - right sentence's word
        .rsrc  - right sentence's right context
        .rel   - semantic relation
        .cnf   - confidence
@@ -124,43 +126,99 @@ def file2pairs_labs(filepath):
 
 
 ##################################
-def majority_baseline(p):
+def majority_baseline(p, context):
     '''Majority baseline.
        The baseline assigns the most frequent semantic relation to all pairs
     '''
+    print("independent")
     return 'independent'
 
 
 ##################################
-def mfs_baseline(p):
+def mfs_baseline(p, context):
     '''Most frequent sense baseline.
        The baseline assigns the most frequent sense to each word in a pair
-       and based on wordnet finds out thee semantic relation between those senses
+       and based on wordnet finds out the semantic relation between those senses
     '''
     l_synsets = wn.synsets(p.lw)
     r_synsets = wn.synsets(p.rw)
     # if not possible to find a MFS than output most frequent class
     if not (l_synsets or r_synsets):
+        print('independent')
         return 'independent'
     # assign the first synset sense (as it is the most frequent)
     l_ss = l_synsets[0]
     r_ss = r_synsets[0]
+#    print(p.lw, l_ss, l_synsets)
+#    print(p.rw, r_ss, r_synsets)
     if l_ss == r_ss:
+        print('equivalence')
         return 'equivalence'
         # check hypernyms and hyponyms
     # FIXME (only one step) no recursion
     if r_ss in l_ss.hypernyms():
+        print('forward_entailment')
         return 'forward_entailment'
     if l_ss in r_ss.hypernyms():
+        print('reverse_entailment')
         return 'reverse_entailment'
         # they are siblings
     if set(l_ss.lowest_common_hypernyms(r_ss)) & set(l_ss.hypernyms()):
+        print('alternation')
         return 'alternation'
     # other way related
     # FIXME only holonyms used
     if l_ss in r_ss.member_holonyms() or r_ss in l_ss.member_holonyms():
+        print('other-related')
         return 'other-related'
     # fall-back on the most frequent relation
+    print('independent')
+    return 'independent'
+
+
+##################################
+def frida(p, context):
+    '''This classification function uses lesk to find a synset
+       and assigns the most frequent sense to each word in a pair
+       and based on wordnet finds out the semantic relation between those senses
+    '''
+
+    # find most probable synset according to lesk algorithm
+#    l_ss = lesk(p.ls, p.lw, "n")
+#    r_ss = lesk(p.rs, p.rw, "n")
+    
+    l_ss = cosine_lesk(p.ls, p.lw)
+    r_ss = cosine_lesk(p.rs, p.rw)
+    
+    # if not possible to find a synset than output most frequent class
+    if not (l_ss or r_ss):
+        print('independent')
+        return 'independent'
+
+    print(p.lw, '\t\t', l_ss)
+    print(p.rw, '\t\t', r_ss)
+    if l_ss == r_ss:
+        print('equivalence')
+        return 'equivalence'
+        # check hypernyms and hyponyms
+    # FIXME (only one step) no recursion
+    if r_ss in l_ss.hypernyms():
+        print('forward_entailment')
+        return 'forward_entailment'
+    if l_ss in r_ss.hypernyms():
+        print('reverse_entailment')
+        return 'reverse_entailment'
+        # they are siblings
+    if set(l_ss.lowest_common_hypernyms(r_ss)) & set(l_ss.hypernyms()):
+        print('alternation')
+        return 'alternation'
+    # other way related
+    # FIXME only holonyms used
+    if l_ss in r_ss.member_holonyms() or r_ss in l_ss.member_holonyms():
+        print('other-related')
+        return 'other-related'
+    # fall-back on the most frequent relation
+        print('independent')
     return 'independent'
 
 
@@ -227,7 +285,7 @@ if __name__ == '__main__':
         dataset_stats(file2pairs_labs(args.stats)[0])
         sys.exit()
     # baseline
-    systems = {'mfs': 'mfs_baseline', 'maj': 'majority_baseline'}
+    systems = {'f': 'frida', 'mfs': 'mfs_baseline', 'maj': 'majority_baseline'}
     if args.base:
         baseline = globals()[systems[args.base]]
         if args.train:
@@ -236,9 +294,10 @@ if __name__ == '__main__':
             evaluate(pred_train, gold_train, title=' TRAIN ')
         if args.valid:
             (valid_pairs, gold_valid) = file2pairs_labs(args.valid)
-            pred_valid = [baseline(pair) for pair in valid_pairs]
+            pred_valid = [baseline(pair, ["d"]) for pair in valid_pairs]
             evaluate(pred_valid, gold_valid, title=' VALID ')
         if args.test:
             (test_pairs, gold_test) = file2pairs_labs(args.test)
             pred_test = [baseline(pair) for pair in test_pairs]
             evaluate(pred_test, gold_test, title=' TEST ')
+        
