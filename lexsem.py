@@ -126,7 +126,7 @@ def file2pairs_labs(filepath):
 
 
 ##################################
-def majority_baseline(p, context):
+def majority_baseline(p):
     '''Majority baseline.
        The baseline assigns the most frequent semantic relation to all pairs
     '''
@@ -135,7 +135,7 @@ def majority_baseline(p, context):
 
 
 ##################################
-def mfs_baseline(p, context):
+def mfs_baseline(p):
     '''Most frequent sense baseline.
        The baseline assigns the most frequent sense to each word in a pair
        and based on wordnet finds out the semantic relation between those senses
@@ -177,7 +177,7 @@ def mfs_baseline(p, context):
 
 
 ##################################
-def frida(p, context):
+def frida(p):
     '''This classification function uses lesk to find a synset
        and assigns the most frequent sense to each word in a pair
        and based on wordnet finds out the semantic relation between those senses
@@ -195,8 +195,9 @@ def frida(p, context):
         print('independent')
         return 'independent'
 
-    print(p.lw, '\t\t', l_ss)
-    print(p.rw, '\t\t', r_ss)
+#    print(p.lw, '\t\t', l_ss)
+#    print(p.rw, '\t\t', r_ss)
+
     if l_ss == r_ss:
         print('equivalence')
         return 'equivalence'
@@ -209,12 +210,12 @@ def frida(p, context):
         print('reverse_entailment')
         return 'reverse_entailment'
         # they are siblings
-    if set(l_ss.lowest_common_hypernyms(r_ss)) & set(l_ss.hypernyms()):
+    if set(l_ss.lowest_common_hypernyms(r_ss)) & set(l_ss.hypernyms()) or l_ss in r_ss.lemmas()[0].antonyms():
         print('alternation')
         return 'alternation'
     # other way related
     # FIXME only holonyms used
-    if l_ss in r_ss.member_holonyms() or r_ss in l_ss.member_holonyms():
+    if l_ss in r_ss.member_holonyms() or r_ss in l_ss.member_holonyms() or l_ss in r_ss.part_meronyms() or r_ss in l_ss.substance_meronyms():
         print('other-related')
         return 'other-related'
     # fall-back on the most frequent relation
@@ -230,7 +231,7 @@ def draw_matrix(matrix, labels):
     for i in labels:
         print('{:>20} '.format(i), )
         for j in labels:
-            print('{:>4} '.format(matrix[(i, j)]), )
+            print(matrix[(i, j)], end = ' ')#.format(matrix[(i, j)]), )
         print('')
     print('-' * 70)
 
@@ -294,7 +295,7 @@ if __name__ == '__main__':
             evaluate(pred_train, gold_train, title=' TRAIN ')
         if args.valid:
             (valid_pairs, gold_valid) = file2pairs_labs(args.valid)
-            pred_valid = [baseline(pair, ["d"]) for pair in valid_pairs]
+            pred_valid = [baseline(pair) for pair in valid_pairs]
             evaluate(pred_valid, gold_valid, title=' VALID ')
         if args.test:
             (test_pairs, gold_test) = file2pairs_labs(args.test)
