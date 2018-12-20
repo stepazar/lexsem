@@ -409,7 +409,6 @@ if __name__ == '__main__':
             Xtrain = [pair for pair in train_pairs]
             Ytrain = [label for label in gold_train]
             pred_train = model(Xtrain, Ytrain)
-            pred_train2 = [baseline(pair) for pair in train_pairs]
             evaluate(list(pred_train), gold_train, title=' TRAIN ')
         if args.valid:
             pred_valid = [baseline(pair) for pair in valid_pairs]
