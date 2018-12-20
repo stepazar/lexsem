@@ -22,7 +22,7 @@ from collections import Counter
 from nltk.corpus import wordnet as wn
 from nltk.wsd import lesk
 import nltk
-# from pywsd.lesk import *
+from pywsd.lesk import *
 
 
 #################################
