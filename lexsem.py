@@ -182,41 +182,6 @@ def mfs_baseline(p):
 
 
 ##################################
-def stepan(p):
-    '''Simple Lesk from nltk for which I used Pos tags extracted by nltk.
-    To be readable for Lesk, this pos tags are converted to the 'n', 'v', 'j' format.
-    Also the recursion for forward/reverse entailment is added.
-    '''
-    l_synsets = wn.synsets(p.lw)
-    r_synsets = wn.synsets(p.rw)
-    # if not possible to find a MFS than output most frequent class
-    if not (l_synsets or r_synsets):
-        return 'independent'
-    # assign synsets based on simple Lesk algorithm
-    l_ss = find_synset(p.ls, p.lw, p.lsw)
-    r_ss = find_synset(p.rs, p.rw, p.rsw)
-    if l_ss == r_ss:
-        return 'equivalence'
-        # check hypernyms and hyponyms
-
-    forward_entailment = forward_ent(l_ss, r_ss)
-    if forward_entailment == True:
-        return 'forward_entailment'
-    reverse_entailment = forward_ent(r_ss, l_ss)
-    if reverse_entailment == True:
-        return 'reverse_entailment'
-
-    if set(l_ss.lowest_common_hypernyms(r_ss)) & set(l_ss.hypernyms()):
-        return 'alternation'
-    # other way related
-    # FIXME only holonyms used
-    if l_ss in r_ss.member_holonyms() or r_ss in l_ss.member_holonyms():
-        return 'other-related'
-    # fall-back on the most frequent relation
-    return 'independent'
- 
-
-##################################
 def frida(p):
     '''This classification function uses lesk to find a synset
        and assigns the most frequent sense to each word in a pair
@@ -259,38 +224,57 @@ def frida(p):
 #    print(p.lw, '\t\t', l_ss, "\t", p.rel, label)
 #    print(p.rw, '\t\t', r_ss, "\t", p.rel, label)
     return label
-    
-
-#########################################
-def features(X):
-	features = [mfs_baseline(pair) for pair in X]
-	features = vec.fit_transform(features)
-	features = pd.DataFrame(features.toarray(), columns = vec.get_feature_names())
-	#other_feature = pd.Series(data["feature"])
-	#features.insert(loc = 0, column = "other_feature", value = other_feature)
-	X = np.array(features)
-	return X
 
 
-def machine_learning(X, Y):
-    X = features(X)
-    clf = MultinomialNB()
-    clf.fit(X, Y)
-    Ypred = clf.predict(X)
-    return Ypred
+##################################
+def stepan(p):
+    '''Simple Lesk from nltk for which I used Pos tags extracted by nltk.
+    To be readable for Lesk, this pos tags are converted to the 'n', 'v', 'j' format.
+    Also the recursion for forward/reverse entailment is added.
+    '''
+    l_synsets = wn.synsets(p.lw)
+    r_synsets = wn.synsets(p.rw)
+    # if not possible to find a MFS than output most frequent class
+    if not (l_synsets or r_synsets):
+        return 'independent'
+    # assign synsets based on simple Lesk algorithm
+    l_ss = find_synset(p.ls, p.lw, p.lsw)
+    r_ss = find_synset(p.rs, p.rw, p.rsw)
+    if l_ss == r_ss:
+        return 'equivalence'
+        # check hypernyms and hyponyms
+
+    forward_entailment = forward_ent(l_ss, r_ss)
+    if forward_entailment == True:
+        return 'forward_entailment'
+    reverse_entailment = forward_ent(r_ss, l_ss)
+    if reverse_entailment == True:
+        return 'reverse_entailment'
+
+    if set(l_ss.lowest_common_hypernyms(r_ss)) & set(l_ss.hypernyms()):
+        return 'alternation'
+    # other way related
+    # FIXME only holonyms used
+    if l_ss in r_ss.member_holonyms() or r_ss in l_ss.member_holonyms():
+        return 'other-related'
+    # fall-back on the most frequent relation
+    return 'independent'
 
 
 ##################################
 def find_synset(sentence, w, sw):
     tokens = nltk.word_tokenize(sentence)
-    tag = nltk.pos_tag(tokens)[tokens.index(sw)][1]
-    if tag[0].lower() == 'n':
-        tag = 'n'
-    if tag[0].lower() == 'v':
-        tag = 'v'
-    if tag[0].lower() == 'j':
-        tag = 'a'
-    if tag[0].lower() not in ['n', 'v', 'a']:
+    try:
+        tag = nltk.pos_tag(tokens)[tokens.index(sw)][1]
+        if tag[0].lower() == 'n':
+            tag = 'n'
+        elif tag[0].lower() == 'v':
+            tag = 'v'
+        elif tag[0].lower() == 'j':
+            tag = 'a'
+        elif tag[0].lower() not in ['n', 'v', 'a']:
+            tag = 'n'
+    except:
         tag = 'n'
     synset = lesk(sentence, w, pos=tag)
     if synset is None:
@@ -318,6 +302,24 @@ def forward_ent(l_ss, r_ss):
                 if r_ss in fourth_level:
                     forward_entailment = True
     return forward_entailment
+    
+
+##################################
+def features(X):
+    ''' returns an np array with features for machine learning'''
+    features = []
+    similarities = []
+    for pair in X:
+        l_ss = find_synset(pair.ls, pair.lw, pair.lsw)
+        r_ss = find_synset(pair.rs, pair.rw, pair.lsw)
+        features.append(mfs_baseline(pair))
+#        similarities.append(l_ss.path_similarity(r_ss))
+    features = vec.fit_transform(features)
+    features = pd.DataFrame(features.toarray(), columns = vec.get_feature_names())
+#    similarity = pd.Series(similarities)
+#    features.insert(loc = 0, column = "similarity", value = similarity)
+    X = np.array(features)
+    return X
 
 
 ##################################
@@ -400,24 +402,31 @@ if __name__ == '__main__':
             pred_test = [baseline(pair) for pair in test_pairs]
             evaluate(pred_test, gold_test, title=' TEST ')
 
-    # machine learning  
-    ml_systems = {'ml': 'machine_learning'}
+    # machine learning
     if args.ml:
-        model = globals()[ml_systems[args.ml]]
-        if args.train:
-            (train_pairs, gold_train) = file2pairs_labs(args.train)
-            Xtrain = [pair for pair in train_pairs]
-            Ytrain = [label for label in gold_train]
-            pred_train = model(Xtrain, Ytrain)
-            pred_train2 = [baseline(pair) for pair in train_pairs]
-            evaluate(list(pred_train), gold_train, title=' TRAIN ')
+    
+        # training
+        (train_pairs, gold_train) = file2pairs_labs(args.train)
+        Ytrain = [label for label in gold_train]
+        Xtrain = [pair for pair in train_pairs]
+        Xtrain = features(Xtrain)
+        clf = MultinomialNB()
+        clf.fit(Xtrain, Ytrain)
+        pred_train = clf.predict(Xtrain)
+        evaluate(list(pred_train), gold_train, title=' TRAIN ')
+
+        # validation + testing
         if args.valid:
-            pred_valid = [baseline(pair) for pair in valid_pairs]
             (valid_pairs, gold_valid) = file2pairs_labs(args.valid)
-            evaluate(pred_valid, gold_valid, title=' VALID ')
+            Xvalid = [pair for pair in valid_pairs]
+            Xvalid = features(Xvalid)
+            pred_valid = clf.predict(Xvalid)
+            evaluate(list(pred_valid), gold_train, title=' VALID ')
         if args.test:
             (test_pairs, gold_test) = file2pairs_labs(args.test)
-            pred_test = [baseline(pair) for pair in test_pairs]
-            evaluate(pred_test, gold_test, title=' TEST ')
+            Xtest = [pair for pair in test_pairs]
+            Xtest = features(Xtest)
+            pred_test = clf.predict(Xtest)
+            evaluate(list(pred_test), gold_test, title=' TEST ')
 
 
