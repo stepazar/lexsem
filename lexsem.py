@@ -6,11 +6,11 @@ Baseline for detecing lexical semantic relations in context
 The starting script for the assignment 4 for the ComSem course
 Contact: L.Abzianidze{at}rug.nl for details
 '''
-# usage: 
+# usage:
 # run unsupervised baseline on the train and validation datasets
-# python lexsem.py --base mfs --train train.tsv  --valid validation.tsv
+# python3 lexsem.py --base mfs --train train.tsv  --valid validation.tsv
 # get statistics about datasets
-# python lexsem.py --stats  train.tsv
+# python3 lexsem.py --stats  train.tsv
 
 from __future__ import unicode_literals
 import os
@@ -20,6 +20,9 @@ import argparse
 import re
 from collections import Counter
 from nltk.corpus import wordnet as wn
+from nltk.wsd import lesk
+import nltk
+# from pywsd.lesk import *
 
 
 #################################
@@ -39,7 +42,7 @@ def parse_arguments():
         '--stats', default='', metavar='PATH',
         help='Print only data stats')
     parser.add_argument(
-        '--base', default='mfs', choices=['mfs', 'maj'], metavar='[mfs, maj]',
+        '--base', default='mfs', choices=['mfs', 'maj', 'f', 's'], metavar='[mfs, maj, f, s]',
         help='Baseline classifier')
     parser.add_argument(
         '-v', '--verbose', dest='v', default=0, type=int, metavar='N',
@@ -56,12 +59,12 @@ class Pair:
        .lw    - left word
        .rw    - right word
        .ls    - left sentence
-       .rs    - right setnece
+       .rs    - right sentence
        .lslc  - left sentence's left context
-       .lsw   - left setence's word
+       .lsw   - left sentence's word
        .lsrc  - left sentence's right context
        .rslc  - right sentence's left context
-       .rsw   - right setence's word
+       .rsw   - right sentence's word
        .rsrc  - right sentence's right context
        .rel   - semantic relation
        .cnf   - confidence
@@ -128,6 +131,7 @@ def majority_baseline(p):
     '''Majority baseline.
        The baseline assigns the most frequent semantic relation to all pairs
     '''
+    print("independent")
     return 'independent'
 
 
@@ -135,25 +139,156 @@ def majority_baseline(p):
 def mfs_baseline(p):
     '''Most frequent sense baseline.
        The baseline assigns the most frequent sense to each word in a pair
-       and based on wordnet finds out thee semantic relation between those senses
+       and based on wordnet finds out the semantic relation between those senses
+    '''
+    l_synsets = wn.synsets(p.lw)
+    r_synsets = wn.synsets(p.rw)
+    # if not possible to find a MFS than output most frequent class
+    if not (l_synsets or r_synsets):
+        print('independent')
+        return 'independent'
+    # assign the first synset sense (as it is the most frequent)
+    l_ss = l_synsets[0]
+    r_ss = r_synsets[0]
+    #    print(p.lw, l_ss, l_synsets)
+    #    print(p.rw, r_ss, r_synsets)
+    if l_ss == r_ss:
+        print('equivalence')
+        return 'equivalence'
+        # check hypernyms and hyponyms
+    # FIXME (only one step) no recursion
+    if r_ss in l_ss.hypernyms():
+        print('forward_entailment')
+        return 'forward_entailment'
+    if l_ss in r_ss.hypernyms():
+        print('reverse_entailment')
+        return 'reverse_entailment'
+        # they are siblings
+    if set(l_ss.lowest_common_hypernyms(r_ss)) & set(l_ss.hypernyms()):
+        print('alternation')
+        return 'alternation'
+    # other way related
+    # FIXME only holonyms used
+    if l_ss in r_ss.member_holonyms() or r_ss in l_ss.member_holonyms():
+        print('other-related')
+        return 'other-related'
+    # fall-back on the most frequent relation
+    print('independent')
+    return 'independent'
+
+
+##################################
+def frida(p):
+    '''This classification function uses lesk to find a synset
+       and assigns the most frequent sense to each word in a pair
+       and based on wordnet finds out the semantic relation between those senses
+    '''
+
+    # find most probable synset according to lesk algorithm
+    #    l_ss = lesk(p.ls, p.lw, "n")
+    #    r_ss = lesk(p.rs, p.rw, "n")
+
+    l_ss = cosine_lesk(p.ls, p.lw)
+    r_ss = cosine_lesk(p.rs, p.rw)
+
+    # if not possible to find a synset than output most frequent class
+    if not (l_ss or r_ss):
+        print('independent')
+        return 'independent'
+
+    #    print(p.lw, '\t\t', l_ss)
+    #    print(p.rw, '\t\t', r_ss)
+
+    if l_ss == r_ss:
+        print('equivalence')
+        return 'equivalence'
+        # check hypernyms and hyponyms
+    # FIXME (only one step) no recursion
+    if r_ss in l_ss.hypernyms():
+        print('forward_entailment')
+        return 'forward_entailment'
+    if l_ss in r_ss.hypernyms():
+        print('reverse_entailment')
+        return 'reverse_entailment'
+        # they are siblings
+    if set(l_ss.lowest_common_hypernyms(r_ss)) & set(l_ss.hypernyms()) or l_ss in r_ss.lemmas()[0].antonyms():
+        print('alternation')
+        return 'alternation'
+    # other way related
+    # FIXME only holonyms used
+    if l_ss in r_ss.member_holonyms() or r_ss in l_ss.member_holonyms() or l_ss in r_ss.part_meronyms() or r_ss in l_ss.substance_meronyms():
+        print('other-related')
+        return 'other-related'
+        # fall-back on the most frequent relation
+        print('independent')
+    return 'independent'
+
+
+##################################
+def find_synset(sentence, w, sw):
+    tokens = nltk.word_tokenize(sentence)
+    tag = nltk.pos_tag(tokens)[tokens.index(sw)][1]
+    if tag[0].lower() == 'n':
+        tag = 'n'
+    if tag[0].lower() == 'v':
+        tag = 'v'
+    if tag[0].lower() == 'j':
+        tag = 'a'
+    if tag[0].lower() not in ['n', 'v', 'a']:
+        tag = 'n'
+    synset = lesk(sentence, w, pos=tag)
+    if synset is None:
+        synset = lesk(sentence, w)
+    return synset
+
+
+##################################
+def forward_ent(l_ss, r_ss):
+    hyper = lambda s: s.hypernyms()
+    first_level = list(l_ss.closure(hyper))
+    forward_entailment = r_ss in first_level
+    for i in range(len(first_level)):
+        #     print(l_synsets[0],"\n", list(l_synsets[0].closure(hyper)),"\n\n",
+        #           r_synsets[i], "\n",list(r_synsets[i].closure(hyper)))
+        second_level = list(first_level[i].closure(hyper))
+        if r_ss in second_level:
+            forward_entailment = True
+        for j in range(len(second_level)):
+            third_level = list(second_level[j].closure(hyper))
+            if r_ss in third_level:
+                forward_entailment = True
+            for v in range(len(third_level)):
+                fourth_level = list(third_level[v].closure(hyper))
+                if r_ss in fourth_level:
+                    forward_entailment = True
+    return forward_entailment
+
+
+##################################
+def stepan(p):
+    '''Simple Lesk from nltk for which I used Pos tags extracted by nltk.
+    To be readable for Lesk, this pos tags are converted to the 'n', 'v', 'j' format.
+    Also the recursion for forward/reverse entailment is added.
     '''
     l_synsets = wn.synsets(p.lw)
     r_synsets = wn.synsets(p.rw)
     # if not possible to find a MFS than output most frequent class
     if not (l_synsets or r_synsets):
         return 'independent'
-    # assign the first synset sense (as it is the most frequent)
-    l_ss = l_synsets[0]
-    r_ss = r_synsets[0]
+    # assign synsets based on simple Lesk algorithm
+    l_ss = find_synset(p.ls, p.lw, p.lsw)
+    r_ss = find_synset(p.rs, p.rw, p.rsw)
     if l_ss == r_ss:
         return 'equivalence'
         # check hypernyms and hyponyms
-    # FIXME (only one step) no recursion
-    if r_ss in l_ss.hypernyms():
+
+    forward_entailment = forward_ent(l_ss, r_ss)
+    if forward_entailment == True:
         return 'forward_entailment'
-    if l_ss in r_ss.hypernyms():
+    reverse_entailment = forward_ent(r_ss, l_ss)
+    if reverse_entailment == True:
         return 'reverse_entailment'
-        # they are siblings
+
     if set(l_ss.lowest_common_hypernyms(r_ss)) & set(l_ss.hypernyms()):
         return 'alternation'
     # other way related
@@ -172,7 +307,7 @@ def draw_matrix(matrix, labels):
     for i in labels:
         print('{:>20} '.format(i), )
         for j in labels:
-            print('{:>4} '.format(matrix[(i, j)]), )
+            print(matrix[(i, j)], end=' ')  # .format(matrix[(i, j)]), )
         print('')
     print('-' * 70)
 
@@ -227,7 +362,7 @@ if __name__ == '__main__':
         dataset_stats(file2pairs_labs(args.stats)[0])
         sys.exit()
     # baseline
-    systems = {'mfs': 'mfs_baseline', 'maj': 'majority_baseline'}
+    systems = {'s': 'stepan', 'f': 'frida', 'mfs': 'mfs_baseline', 'maj': 'majority_baseline'}
     if args.base:
         baseline = globals()[systems[args.base]]
         if args.train:
