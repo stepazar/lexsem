@@ -6,7 +6,7 @@ Baseline for detecing lexical semantic relations in context
 The starting script for the assignment 4 for the ComSem course
 Contact: L.Abzianidze{at}rug.nl for details
 '''
-# usage: 
+# usage:
 # run unsupervised baseline on the train and validation datasets
 # python3 lexsem.py --base mfs --train train.tsv  --valid validation.tsv
 # run machine learning model
@@ -25,10 +25,13 @@ import pandas as pd
 from collections import Counter
 from nltk.corpus import wordnet as wn
 from nltk.wsd import lesk
-#from pywsd.lesk import *
+import nltk
+from pywsd.lesk import *
+
 from sklearn.naive_bayes import MultinomialNB
 from sklearn.feature_extraction.text import CountVectorizer
 vec = CountVectorizer()
+
 
 
 #################################
@@ -48,7 +51,7 @@ def parse_arguments():
         '--stats', default='', metavar='PATH',
         help='Print only data stats')
     parser.add_argument(
-        '--base', default='mfs', choices=['mfs', 'maj', 'f'], metavar='[mfs, maj, f]',
+        '--base', default='mfs', choices=['mfs', 'maj', 'f', 's'], metavar='[mfs, maj, f, s]',
         help='Baseline classifier')
     parser.add_argument(
         '--ml', default = 'ml', choices=['ml'], metavar = ['ml'],
@@ -158,6 +161,7 @@ def mfs_baseline(p):
     # assign the first synset sense (as it is the most frequent)
     l_ss = l_synsets[0]
     r_ss = r_synsets[0]
+
     if l_ss == r_ss:
         return 'equivalence' 
     # check hypernyms and hyponyms 
@@ -176,6 +180,41 @@ def mfs_baseline(p):
     # fall-back on the most frequent relation
     return 'independent'
 
+
+##################################
+def stepan(p):
+    '''Simple Lesk from nltk for which I used Pos tags extracted by nltk.
+    To be readable for Lesk, this pos tags are converted to the 'n', 'v', 'j' format.
+    Also the recursion for forward/reverse entailment is added.
+    '''
+    l_synsets = wn.synsets(p.lw)
+    r_synsets = wn.synsets(p.rw)
+    # if not possible to find a MFS than output most frequent class
+    if not (l_synsets or r_synsets):
+        return 'independent'
+    # assign synsets based on simple Lesk algorithm
+    l_ss = find_synset(p.ls, p.lw, p.lsw)
+    r_ss = find_synset(p.rs, p.rw, p.rsw)
+    if l_ss == r_ss:
+        return 'equivalence'
+        # check hypernyms and hyponyms
+
+    forward_entailment = forward_ent(l_ss, r_ss)
+    if forward_entailment == True:
+        return 'forward_entailment'
+    reverse_entailment = forward_ent(r_ss, l_ss)
+    if reverse_entailment == True:
+        return 'reverse_entailment'
+
+    if set(l_ss.lowest_common_hypernyms(r_ss)) & set(l_ss.hypernyms()):
+        return 'alternation'
+    # other way related
+    # FIXME only holonyms used
+    if l_ss in r_ss.member_holonyms() or r_ss in l_ss.member_holonyms():
+        return 'other-related'
+    # fall-back on the most frequent relation
+    return 'independent'
+ 
 
 ##################################
 def frida(p):
@@ -199,7 +238,6 @@ def frida(p):
     # if not possible to find a MFS than output most frequent class
     if not (l_ss or r_ss):
         label = 'independent'
-
     if l_ss == r_ss:
         label = 'equivalence'
     # check hypernyms and hyponyms
@@ -240,6 +278,46 @@ def machine_learning(X, Y):
     clf.fit(X, Y)
     Ypred = clf.predict(X)
     return Ypred
+
+
+##################################
+def find_synset(sentence, w, sw):
+    tokens = nltk.word_tokenize(sentence)
+    tag = nltk.pos_tag(tokens)[tokens.index(sw)][1]
+    if tag[0].lower() == 'n':
+        tag = 'n'
+    if tag[0].lower() == 'v':
+        tag = 'v'
+    if tag[0].lower() == 'j':
+        tag = 'a'
+    if tag[0].lower() not in ['n', 'v', 'a']:
+        tag = 'n'
+    synset = lesk(sentence, w, pos=tag)
+    if synset is None:
+        synset = lesk(sentence, w)
+    return synset
+
+
+##################################
+def forward_ent(l_ss, r_ss):
+    hyper = lambda s: s.hypernyms()
+    first_level = list(l_ss.closure(hyper))
+    forward_entailment = r_ss in first_level
+    for i in range(len(first_level)):
+        #     print(l_synsets[0],"\n", list(l_synsets[0].closure(hyper)),"\n\n",
+        #           r_synsets[i], "\n",list(r_synsets[i].closure(hyper)))
+        second_level = list(first_level[i].closure(hyper))
+        if r_ss in second_level:
+            forward_entailment = True
+        for j in range(len(second_level)):
+            third_level = list(second_level[j].closure(hyper))
+            if r_ss in third_level:
+                forward_entailment = True
+            for v in range(len(third_level)):
+                fourth_level = list(third_level[v].closure(hyper))
+                if r_ss in fourth_level:
+                    forward_entailment = True
+    return forward_entailment
 
 
 ##################################
@@ -305,10 +383,10 @@ if __name__ == '__main__':
         dataset_stats(file2pairs_labs(args.stats)[0])
         sys.exit()
 
-    # baseline + other
-    nlp_systems = {'f': 'frida', 'mfs': 'mfs_baseline', 'maj': 'majority_baseline'}
+    # baseline + our systems
+    systems = {'s': 'stepan', 'f': 'frida', 'mfs': 'mfs_baseline', 'maj': 'majority_baseline'}
     if args.base:
-        baseline = globals()[nlp_systems[args.base]]
+        baseline = globals()[systems[args.base]]
         if args.train:
             (train_pairs, gold_train) = file2pairs_labs(args.train)
             pred_train = [baseline(pair) for pair in train_pairs]
@@ -342,6 +420,4 @@ if __name__ == '__main__':
             pred_test = [baseline(pair) for pair in test_pairs]
             evaluate(pred_test, gold_test, title=' TEST ')
 
-          
-            
-      
+
