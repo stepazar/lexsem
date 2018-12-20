@@ -9,6 +9,8 @@ Contact: L.Abzianidze{at}rug.nl for details
 # usage: 
 # run unsupervised baseline on the train and validation datasets
 # python3 lexsem.py --base mfs --train train.tsv  --valid validation.tsv
+# run machine learning model
+# python3 lexsem.py --ml ml --train train.tsv
 # get statistics about datasets
 # python3 lexsem.py --stats  train.tsv
 
@@ -18,10 +20,15 @@ import sys
 import codecs
 import argparse
 import re
+import numpy as np
+import pandas as pd
 from collections import Counter
 from nltk.corpus import wordnet as wn
 from nltk.wsd import lesk
-from pywsd.lesk import *
+#from pywsd.lesk import *
+from sklearn.naive_bayes import MultinomialNB
+from sklearn.feature_extraction.text import CountVectorizer
+vec = CountVectorizer()
 
 
 #################################
@@ -43,6 +50,9 @@ def parse_arguments():
     parser.add_argument(
         '--base', default='mfs', choices=['mfs', 'maj', 'f'], metavar='[mfs, maj, f]',
         help='Baseline classifier')
+    parser.add_argument(
+        '--ml', default = 'ml', choices=['ml'], metavar = ['ml'],
+        help='machine learning')
     parser.add_argument(
         '-v', '--verbose', dest='v', default=0, type=int, metavar='N',
         help='verbosity level of reporting')
@@ -130,49 +140,40 @@ def majority_baseline(p):
     '''Majority baseline.
        The baseline assigns the most frequent semantic relation to all pairs
     '''
-    print("independent")
     return 'independent'
 
 
 ##################################
+##################################
 def mfs_baseline(p):
     '''Most frequent sense baseline.
        The baseline assigns the most frequent sense to each word in a pair
-       and based on wordnet finds out the semantic relation between those senses
-    '''
-    l_synsets = wn.synsets(p.lw)
+       and based on wordnet finds out thee semantic relation between those senses
+    '''    
+    l_synsets = wn.synsets(p.lw) 
     r_synsets = wn.synsets(p.rw)
     # if not possible to find a MFS than output most frequent class
     if not (l_synsets or r_synsets):
-        print('independent')
         return 'independent'
     # assign the first synset sense (as it is the most frequent)
     l_ss = l_synsets[0]
     r_ss = r_synsets[0]
-#    print(p.lw, l_ss, l_synsets)
-#    print(p.rw, r_ss, r_synsets)
     if l_ss == r_ss:
-        print('equivalence')
-        return 'equivalence'
-        # check hypernyms and hyponyms
-    # FIXME (only one step) no recursion
+        return 'equivalence' 
+    # check hypernyms and hyponyms 
+    #FIXME (only one step) no recursion
     if r_ss in l_ss.hypernyms():
-        print('forward_entailment')
         return 'forward_entailment'
     if l_ss in r_ss.hypernyms():
-        print('reverse_entailment')
-        return 'reverse_entailment'
-        # they are siblings
+        return 'reverse_entailment' 
+    # they are siblings
     if set(l_ss.lowest_common_hypernyms(r_ss)) & set(l_ss.hypernyms()):
-        print('alternation')
         return 'alternation'
     # other way related
     # FIXME only holonyms used
     if l_ss in r_ss.member_holonyms() or r_ss in l_ss.member_holonyms():
-        print('other-related')
         return 'other-related'
     # fall-back on the most frequent relation
-    print('independent')
     return 'independent'
 
 
@@ -184,43 +185,61 @@ def frida(p):
     '''
 
     # find most probable synset according to lesk algorithm
+    
+    # nltk
 #    l_ss = lesk(p.ls, p.lw, "n")
 #    r_ss = lesk(p.rs, p.rw, "n")
     
+    # pywsd
     l_ss = cosine_lesk(p.ls, p.lw)
     r_ss = cosine_lesk(p.rs, p.rw)
     
-    # if not possible to find a synset than output most frequent class
+    label = ""
+    
+    # if not possible to find a MFS than output most frequent class
     if not (l_ss or r_ss):
-        print('independent')
-        return 'independent'
-
-#    print(p.lw, '\t\t', l_ss)
-#    print(p.rw, '\t\t', r_ss)
+        label = 'independent'
 
     if l_ss == r_ss:
-        print('equivalence')
-        return 'equivalence'
-        # check hypernyms and hyponyms
-    # FIXME (only one step) no recursion
-    if r_ss in l_ss.hypernyms():
-        print('forward_entailment')
-        return 'forward_entailment'
-    if l_ss in r_ss.hypernyms():
-        print('reverse_entailment')
-        return 'reverse_entailment'
-        # they are siblings
-    if set(l_ss.lowest_common_hypernyms(r_ss)) & set(l_ss.hypernyms()) or l_ss in r_ss.lemmas()[0].antonyms():
-        print('alternation')
-        return 'alternation'
+        label = 'equivalence'
+    # check hypernyms and hyponyms
+    #FIXME (only one step) no recursion
+    elif r_ss in l_ss.hypernyms():
+        label = 'forward_entailment'
+    elif l_ss in r_ss.hypernyms():
+        label = 'reverse_entailment'
+    # they are siblings or antonyms
+    elif set(l_ss.lowest_common_hypernyms(r_ss)) & set(l_ss.hypernyms()) or l_ss in r_ss.lemmas()[0].antonyms():
+        label = 'alternation'
     # other way related
-    # FIXME only holonyms used
-    if l_ss in r_ss.member_holonyms() or r_ss in l_ss.member_holonyms() or l_ss in r_ss.part_meronyms() or r_ss in l_ss.substance_meronyms():
-        print('other-related')
-        return 'other-related'
+    # holonyms and meronyms
+    elif l_ss in r_ss.member_holonyms() or r_ss in l_ss.member_holonyms() or l_ss in r_ss.part_meronyms() or r_ss in l_ss.substance_meronyms():
+        label = 'other-related'
     # fall-back on the most frequent relation
-        print('independent')
-    return 'independent'
+    elif label == "":
+        label = 'independent'
+#    print(p.lw, '\t\t', l_ss, "\t", p.rel, label)
+#    print(p.rw, '\t\t', r_ss, "\t", p.rel, label)
+    return label
+    
+
+#########################################
+def features(X):
+	features = [mfs_baseline(pair) for pair in X]
+	features = vec.fit_transform(features)
+	features = pd.DataFrame(features.toarray(), columns = vec.get_feature_names())
+	#other_feature = pd.Series(data["feature"])
+	#features.insert(loc = 0, column = "other_feature", value = other_feature)
+	X = np.array(features)
+	return X
+
+
+def machine_learning(X, Y):
+    X = features(X)
+    clf = MultinomialNB()
+    clf.fit(X, Y)
+    Ypred = clf.predict(X)
+    return Ypred
 
 
 ##################################
@@ -229,9 +248,9 @@ def draw_matrix(matrix, labels):
     print('-' * 70)
     print('{:>20} '.format('GOLD\\PRED'))
     for i in labels:
-        print('{:>20} '.format(i), )
+        print('{:>20} '.format(i))
         for j in labels:
-            print(matrix[(i, j)], end = ' ')#.format(matrix[(i, j)]), )
+            print(matrix[(i, j)], end = '  ')#.format(matrix[(i, j)]), )
         print('')
     print('-' * 70)
 
@@ -285,10 +304,11 @@ if __name__ == '__main__':
     if args.stats:
         dataset_stats(file2pairs_labs(args.stats)[0])
         sys.exit()
-    # baseline
-    systems = {'f': 'frida', 'mfs': 'mfs_baseline', 'maj': 'majority_baseline'}
+
+    # baseline + other
+    nlp_systems = {'f': 'frida', 'mfs': 'mfs_baseline', 'maj': 'majority_baseline'}
     if args.base:
-        baseline = globals()[systems[args.base]]
+        baseline = globals()[nlp_systems[args.base]]
         if args.train:
             (train_pairs, gold_train) = file2pairs_labs(args.train)
             pred_train = [baseline(pair) for pair in train_pairs]
@@ -301,4 +321,27 @@ if __name__ == '__main__':
             (test_pairs, gold_test) = file2pairs_labs(args.test)
             pred_test = [baseline(pair) for pair in test_pairs]
             evaluate(pred_test, gold_test, title=' TEST ')
-        
+
+    # machine learning  
+    ml_systems = {'ml': 'machine_learning'}
+    if args.ml:
+        model = globals()[ml_systems[args.ml]]
+        if args.train:
+            (train_pairs, gold_train) = file2pairs_labs(args.train)
+            Xtrain = [pair for pair in train_pairs]
+            Ytrain = [label for label in gold_train]
+            pred_train = model(Xtrain, Ytrain)
+            pred_train2 = [baseline(pair) for pair in train_pairs]
+            evaluate(list(pred_train), gold_train, title=' TRAIN ')
+        if args.valid:
+            pred_valid = [baseline(pair) for pair in valid_pairs]
+            (valid_pairs, gold_valid) = file2pairs_labs(args.valid)
+            evaluate(pred_valid, gold_valid, title=' VALID ')
+        if args.test:
+            (test_pairs, gold_test) = file2pairs_labs(args.test)
+            pred_test = [baseline(pair) for pair in test_pairs]
+            evaluate(pred_test, gold_test, title=' TEST ')
+
+          
+            
+      
