@@ -27,7 +27,6 @@ from nltk.corpus import wordnet as wn
 from nltk.wsd import lesk
 import nltk
 from pywsd.lesk import *
-
 from sklearn.naive_bayes import MultinomialNB
 from sklearn.feature_extraction.text import CountVectorizer
 vec = CountVectorizer()
@@ -236,45 +235,42 @@ def stepan(p):
     r_synsets = wn.synsets(p.rw)
     # if not possible to find a MFS than output most frequent class
     if not (l_synsets or r_synsets):
-        return 'independent'
+        label = 'independent'
     # assign synsets based on simple Lesk algorithm
     l_ss = find_synset(p.ls, p.lw, p.lsw)
     r_ss = find_synset(p.rs, p.rw, p.rsw)
+    forward = forward_ent(l_ss, r_ss)
+    reverse = forward_ent(r_ss, l_ss)
     if l_ss == r_ss:
-        return 'equivalence'
+        label = 'equivalence'
         # check hypernyms and hyponyms
-
-    forward_entailment = forward_ent(l_ss, r_ss)
-    if forward_entailment == True:
-        return 'forward_entailment'
-    reverse_entailment = forward_ent(r_ss, l_ss)
-    if reverse_entailment == True:
-        return 'reverse_entailment'
-
-    if set(l_ss.lowest_common_hypernyms(r_ss)) & set(l_ss.hypernyms()):
-        return 'alternation'
+    elif forward== True:
+        label = 'forward_entailment'
+    elif reverse== True:
+        label = 'reverse_entailment'
+    elif set(l_ss.lowest_common_hypernyms(r_ss)) & set(l_ss.hypernyms()):
+        label = 'alternation'
     # other way related
     # FIXME only holonyms used
-    if l_ss in r_ss.member_holonyms() or r_ss in l_ss.member_holonyms():
-        return 'other-related'
+    elif l_ss in r_ss.member_holonyms() or r_ss in l_ss.member_holonyms():
+        label = 'other-related'
     # fall-back on the most frequent relation
-    return 'independent'
+    else:
+        label = 'independent'
+    return label
 
 
 ##################################
 def find_synset(sentence, w, sw):
     tokens = nltk.word_tokenize(sentence)
-    try:
-        tag = nltk.pos_tag(tokens)[tokens.index(sw)][1]
-        if tag[0].lower() == 'n':
-            tag = 'n'
-        elif tag[0].lower() == 'v':
-            tag = 'v'
-        elif tag[0].lower() == 'j':
-            tag = 'a'
-        elif tag[0].lower() not in ['n', 'v', 'a']:
-            tag = 'n'
-    except:
+    tag = nltk.pos_tag(tokens)[tokens.index(sw)][1]
+    if tag[0].lower() == 'n':
+        tag = 'n'
+    elif tag[0].lower() == 'v':
+        tag = 'v'
+    elif tag[0].lower() == 'j':
+        tag = 'a'
+    else:
         tag = 'n'
     synset = lesk(sentence, w, pos=tag)
     if synset is None:
@@ -308,15 +304,16 @@ def forward_ent(l_ss, r_ss):
 def features(X):
     ''' returns an np array with features for machine learning'''
     features = []
-    similarities = []
+    path_similarity= []
+    wup_similarity = []
     for pair in X:
         l_ss = find_synset(pair.ls, pair.lw, pair.lsw)
         r_ss = find_synset(pair.rs, pair.rw, pair.lsw)
         features.append(mfs_baseline(pair))
-#        similarities.append(l_ss.path_similarity(r_ss))
+#       path_similarity.append(l_ss.path_similarity(r_ss))
     features = vec.fit_transform(features)
     features = pd.DataFrame(features.toarray(), columns = vec.get_feature_names())
-#    similarity = pd.Series(similarities)
+#    similarity = pd.Series(path_similarity)
 #    features.insert(loc = 0, column = "similarity", value = similarity)
     X = np.array(features)
     return X
