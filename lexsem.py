@@ -29,8 +29,10 @@ from nltk.wsd import lesk
 import nltk
 from pywsd.lesk import *
 
-from sklearn.naive_bayes import MultinomialNB, GaussianNB
-from sklearn.feature_extraction import FeatureHasher#, CountVectorizer
+from sklearn.naive_bayes import *
+from sklearn.ensemble import RandomForestClassifier, AdaBoostClassifier
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.svm import SVC
 from sklearn.preprocessing import LabelEncoder
 
 
@@ -206,7 +208,7 @@ def frida(p):
     if l_ss == r_ss:
         label = 'equivalence'
     # check hypernyms and hyponyms
-    #FIXME (only one step) no recursion
+    # FIXME (only one step) no recursion
     elif r_ss in l_ss.hypernyms():
         label = 'forward_entailment'
     elif l_ss in r_ss.hypernyms():
@@ -274,7 +276,8 @@ def find_synset(sentence, w, sw):
             tag = 'a'
     except:
         tag = 'n'
-    synset = lesk(sentence, w, pos=tag)
+    synset = cosine_lesk(sentence, w) # cosine_lesk performs better than nltk's lesk
+    #synset = lesk(sentence, w, pos=tag)
     if synset is None:
         synset = lesk(sentence, w)
     return synset
@@ -306,21 +309,67 @@ def forward_ent(l_ss, r_ss):
 def features(X):
     ''' returns an np array with features for machine learning'''
     labels = []
-    path_similarity= []
+    similarities= []
+    equivalence = []
+    l_hypernyms = []
+    r_hypernyms = []
+    siblings = []
+    holonyms = []
+    meronyms = []
+    confidence = []
+
     for pair in X:
+        #l_ss = wn.synsets(pair.lw)[0]
+        #r_ss = wn.synsets(pair.rw)[0]
         l_ss = find_synset(pair.ls, pair.lw, pair.lsw)
         r_ss = find_synset(pair.rs, pair.rw, pair.lsw)
         # label according to baseline
         labels.append(mfs_baseline(pair))
-        # path_similarity
-        similarity = l_ss.path_similarity(r_ss)
-        if similarity != None:
-            path_similarity.append(similarity)
+        # confidence of relation
+        confidence.append(pair.cnf)
+        if l_ss == r_ss:
+            equivalence.append(1)
         else:
-            path_similarity.append(0.5)
+            equivalence.append(0)
+        # hypernyms and hyponyms 
+        if r_ss in l_ss.hypernyms():
+            l_hypernyms.append(1)
+        else:
+            l_hypernyms.append(0)
+        if l_ss in r_ss.hypernyms():
+            r_hypernyms.append(1)
+        else:
+            r_hypernyms.append(0)
+        # siblings
+        if set(l_ss.lowest_common_hypernyms(r_ss)) & set(l_ss.hypernyms()):
+            siblings.append(1)
+        else:
+            siblings.append(0)
+        # holonyms and meronyms
+        if l_ss in r_ss.member_holonyms() or r_ss in l_ss.member_holonyms():
+            holonyms.append(1)
+        else:
+            holonyms.append(0)
+        if l_ss in r_ss.member_meronyms() or r_ss in l_ss.member_meronyms():
+            meronyms.append(1)
+        else:
+            meronyms.append(0)
+        # similarities (between 0 and 1, assign 0.5 if no similarity available)
+        similarity = l_ss.path_similarity(r_ss)
+        if similarity == None:
+            similarity = 0.5
+        similarities.append(similarity)
 
     labels = LabelEncoder().fit_transform(labels) # change categorical variable to numbers
-    features = pd.DataFrame(data={'labels': labels, 'similarity': path_similarity})
+    features = pd.DataFrame(data={'labels': labels, 
+                                  'confidence': confidence, 
+                                  'equivalence': equivalence,
+                                  'l_hypernyms': l_hypernyms, 
+                                  'r_hypernyms': r_hypernyms, 
+                                  'siblings': siblings, 
+                                  'holonyms': holonyms, 
+                                  'meronyms': meronyms, 
+                                  'similarity': similarities})
     X = np.array(features)
 
     return X
@@ -418,6 +467,7 @@ if __name__ == '__main__':
         clf.fit(Xtrain, Ytrain)
         pred_train = clf.predict(Xtrain)
         evaluate(list(pred_train), gold_train, title=' TRAIN ')
+
 
         # validation + testing
         if args.valid:
