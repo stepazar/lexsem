@@ -23,13 +23,15 @@ import re
 import numpy as np
 import pandas as pd
 from collections import Counter
+
 from nltk.corpus import wordnet as wn
 from nltk.wsd import lesk
 import nltk
 from pywsd.lesk import *
-from sklearn.naive_bayes import MultinomialNB
-from sklearn.feature_extraction.text import CountVectorizer
-vec = CountVectorizer()
+
+from sklearn.naive_bayes import MultinomialNB, GaussianNB
+from sklearn.feature_extraction import FeatureHasher#, CountVectorizer
+from sklearn.preprocessing import LabelEncoder
 
 
 
@@ -50,10 +52,10 @@ def parse_arguments():
         '--stats', default='', metavar='PATH',
         help='Print only data stats')
     parser.add_argument(
-        '--base', default='mfs', choices=['mfs', 'maj', 'f', 's'], metavar='[mfs, maj, f, s]',
+        '--base', default='', choices=['mfs', 'maj', 'f', 's'], metavar='[mfs, maj, f, s]',
         help='Baseline classifier')
     parser.add_argument(
-        '--ml', default = 'ml', choices=['ml'], metavar = ['ml'],
+        '--ml', default = '', choices=['ml'], metavar = '[ml]',
         help='machine learning')
     parser.add_argument(
         '-v', '--verbose', dest='v', default=0, type=int, metavar='N',
@@ -303,23 +305,24 @@ def forward_ent(l_ss, r_ss):
 ##################################
 def features(X):
     ''' returns an np array with features for machine learning'''
-    features = []
+    labels = []
     path_similarity= []
-    wup_similarity = []
     for pair in X:
         l_ss = find_synset(pair.ls, pair.lw, pair.lsw)
         r_ss = find_synset(pair.rs, pair.rw, pair.lsw)
-        features.append(mfs_baseline(pair))
+        # label according to baseline
+        labels.append(mfs_baseline(pair))
+        # path_similarity
         similarity = l_ss.path_similarity(r_ss)
         if similarity != None:
             path_similarity.append(similarity)
         else:
             path_similarity.append(0.5)
-    features = vec.fit_transform(features)
-    features = pd.DataFrame(features.toarray(), columns = vec.get_feature_names())
-    similarity = pd.Series(path_similarity)
-    features.insert(loc = 0, column = "similarity", value = similarity)
+
+    labels = LabelEncoder().fit_transform(labels) # change categorical variable to numbers
+    features = pd.DataFrame(data={'labels': labels, 'similarity': path_similarity})
     X = np.array(features)
+
     return X
 
 
@@ -331,7 +334,7 @@ def draw_matrix(matrix, labels):
     for i in labels:
         print('{:>20} '.format(i))
         for j in labels:
-            print(matrix[(i, j)], end = '  ')#.format(matrix[(i, j)]), )
+            print(matrix[(i, j)], end = '  ')
         print('')
     print('-' * 70)
 
@@ -404,8 +407,6 @@ if __name__ == '__main__':
             evaluate(pred_test, gold_test, title=' TEST ')
 
     # machine learning
-    # command for train only: python3 lexsem.py --ml ml --train train.tsv
-    # command for train+valid+test: python3 lexsem.py --ml ml --train train.tsv --valid validation.tsv --test test.tsv
     if args.ml:
     
         # training
@@ -424,7 +425,7 @@ if __name__ == '__main__':
             pairs = [pair for pair in valid_pairs]
             Xvalid = features(pairs)
             pred_valid = clf.predict(Xvalid)
-            evaluate(list(pred_valid), gold_train, title=' VALID ')
+            evaluate(list(pred_valid), gold_valid, title=' VALID ')
         if args.test:
             (test_pairs, gold_test) = file2pairs_labs(args.test)
             pairs = [pair for pair in test_pairs]
@@ -432,4 +433,5 @@ if __name__ == '__main__':
             pred_test = clf.predict(Xtest)
             evaluate(list(pred_test), gold_test, title=' TEST ')
 
-
+    # command for train only: python3 lexsem.py --ml ml --train train.tsv
+    # command for train+valid+test: python3 lexsem.py --ml ml --train train.tsv --valid validation.tsv --test test.tsv
