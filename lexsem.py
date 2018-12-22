@@ -186,7 +186,6 @@ def frida(p):
        and assigns the most frequent sense to each word in a pair
        and based on wordnet finds out the semantic relation between those senses
     '''
-
     # find most probable synset according to lesk algorithm
     
     # nltk
@@ -262,15 +261,16 @@ def stepan(p):
 
 ##################################
 def find_synset(sentence, w, sw):
-    tokens = nltk.word_tokenize(sentence)
-    tag = nltk.pos_tag(tokens)[tokens.index(sw)][1]
-    if tag[0].lower() == 'n':
-        tag = 'n'
-    elif tag[0].lower() == 'v':
-        tag = 'v'
-    elif tag[0].lower() == 'j':
-        tag = 'a'
-    else:
+    try:
+        tokens = nltk.word_tokenize(sentence)
+        tag = nltk.pos_tag(tokens)[tokens.index(sw)][1]
+        if tag[0].lower() == 'n':
+            tag = 'n'
+        elif tag[0].lower() == 'v':
+            tag = 'v'
+        elif tag[0].lower() == 'j':
+            tag = 'a'
+    except:
         tag = 'n'
     synset = lesk(sentence, w, pos=tag)
     if synset is None:
@@ -310,11 +310,15 @@ def features(X):
         l_ss = find_synset(pair.ls, pair.lw, pair.lsw)
         r_ss = find_synset(pair.rs, pair.rw, pair.lsw)
         features.append(mfs_baseline(pair))
-#       path_similarity.append(l_ss.path_similarity(r_ss))
+        similarity = l_ss.path_similarity(r_ss)
+        if similarity != None:
+            path_similarity.append(similarity)
+        else:
+            path_similarity.append(0.5)
     features = vec.fit_transform(features)
     features = pd.DataFrame(features.toarray(), columns = vec.get_feature_names())
-#    similarity = pd.Series(path_similarity)
-#    features.insert(loc = 0, column = "similarity", value = similarity)
+    similarity = pd.Series(path_similarity)
+    features.insert(loc = 0, column = "similarity", value = similarity)
     X = np.array(features)
     return X
 
@@ -400,13 +404,15 @@ if __name__ == '__main__':
             evaluate(pred_test, gold_test, title=' TEST ')
 
     # machine learning
+    # command for train only: python3 lexsem.py --ml ml --train train.tsv
+    # command for train+valid+test: python3 lexsem.py --ml ml --train train.tsv --valid validation.tsv --test test.tsv
     if args.ml:
     
         # training
         (train_pairs, gold_train) = file2pairs_labs(args.train)
         Ytrain = [label for label in gold_train]
-        Xtrain = [pair for pair in train_pairs]
-        Xtrain = features(Xtrain)
+        pairs = [pair for pair in train_pairs]
+        Xtrain = features(pairs)
         clf = MultinomialNB()
         clf.fit(Xtrain, Ytrain)
         pred_train = clf.predict(Xtrain)
@@ -415,14 +421,14 @@ if __name__ == '__main__':
         # validation + testing
         if args.valid:
             (valid_pairs, gold_valid) = file2pairs_labs(args.valid)
-            Xvalid = [pair for pair in valid_pairs]
-            Xvalid = features(Xvalid)
+            pairs = [pair for pair in valid_pairs]
+            Xvalid = features(pairs)
             pred_valid = clf.predict(Xvalid)
             evaluate(list(pred_valid), gold_train, title=' VALID ')
         if args.test:
             (test_pairs, gold_test) = file2pairs_labs(args.test)
-            Xtest = [pair for pair in test_pairs]
-            Xtest = features(Xtest)
+            pairs = [pair for pair in test_pairs]
+            Xtest = features(pairs)
             pred_test = clf.predict(Xtest)
             evaluate(list(pred_test), gold_test, title=' TEST ')
 
