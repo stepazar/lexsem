@@ -426,6 +426,7 @@ def features(X):
     r_bow = TfidfVectorizer().fit_transform(r_bow)
     l_bow = pd.DataFrame(l_bow.toarray())
     r_bow = pd.DataFrame(r_bow.toarray())
+    bow_features = pd.DataFrame([l_bow, r_bow])
 
     labels = LabelEncoder().fit_transform(labels) # change categorical variable to numbers
 
@@ -443,7 +444,8 @@ def features(X):
 
     print(features)
     X = np.array(features)
-    return X
+    X2 = np.array(bow_features)
+    return X2
 
 
 ##################################
