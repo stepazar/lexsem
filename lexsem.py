@@ -76,9 +76,9 @@ class Pair:
        .rw    - right word
        .ls    - left sentence
        .rs    - right sentence
-       .lslc  - left sentence's left context
+       .rsw  - left sentence's left context
        .lsw   - left sentence's word
-       .lsrc  - left sentence's right context
+       .lsw  - left sentence's right context
        .rslc  - right sentence's left context
        .rsw   - right sentence's word
        .rsrc  - right sentence's right context
@@ -96,7 +96,7 @@ class Pair:
         (self.lw, self.rw) = parts[0:2]
         left_triple = senx2triple(parts[2], 'x')
         right_triple = senx2triple(parts[3], 'y')
-        (self.lslc, self.lsw, self.lsrc) = left_triple
+        (self.rsw, self.lsw, self.lsw) = left_triple
         (self.rslc, self.rsw, self.rsrc) = right_triple
         self.ls = ' '.join(left_triple)
         self.rs = ' '.join(right_triple)
@@ -156,7 +156,7 @@ def mfs_baseline(p):
        The baseline assigns the most frequent sense to each word in a pair
        and based on wordnet finds out thee semantic relation between those senses
     '''    
-    l_synsets = wn.synsets(p.lw) 
+    l_synsets = wn.synsets(p.lw)
     r_synsets = wn.synsets(p.rw)
     # if not possible to find a MFS than output most frequent class
     if not (l_synsets or r_synsets):
@@ -373,8 +373,10 @@ def features(X):
     confidence = []
     l_bow = []
     r_bow = []
+    lsw, rsw = [], []
 
     for pair in X:
+
         l_ss = wn.synsets(pair.lw)[0]
         r_ss = wn.synsets(pair.rw)[0]
         #l_ss = find_synset(pair.ls, pair.lw, pair.lsw)
@@ -382,6 +384,9 @@ def features(X):
         # bag of words of context sentence
         l_bow.append(pair.ls)
         r_bow.append(pair.rs)
+        # left word and right word in context sentence
+        lsw.append(pair.lsw)
+        rsw.append(pair.rsw)
         # label according to aria's classification
         labels.append(aria(pair))
         # confidence of relation
@@ -421,14 +426,17 @@ def features(X):
             similarity = 0.5
         similarities.append(similarity)
 
-	# bag of words
-    l_bow = TfidfVectorizer().fit_transform(l_bow)
-    r_bow = TfidfVectorizer().fit_transform(r_bow)
-    l_bow = pd.DataFrame(l_bow.toarray())
-    r_bow = pd.DataFrame(r_bow.toarray())
-    bow_features = pd.DataFrame([l_bow, r_bow])
+    # bag of words
+#    l_bow = TfidfVectorizer().fit_transform(l_bow)
+#    r_bow = TfidfVectorizer().fit_transform(r_bow)
+#    l_bow = pd.DataFrame(l_bow.toarray())
+#    r_bow = pd.DataFrame(r_bow.toarray())
+#    bow_features = pd.DataFrame(l_bow)
 
-    labels = LabelEncoder().fit_transform(labels) # change categorical variable to numbers
+    # change categorical variable to numbers
+    labels = LabelEncoder().fit_transform(labels)
+    rsw = LabelEncoder().fit_transform(rsw)
+    lsw = LabelEncoder().fit_transform(lsw)
 
     features = pd.DataFrame(data={'labels': labels, 
                                   'confidence': confidence, 
@@ -438,14 +446,17 @@ def features(X):
                                   'siblings': siblings, 
                                   'holonyms': holonyms, 
                                   'meronyms': meronyms, 
-                                  'similarity': similarities})
+                                  'similarity': similarities, 
+                                  'rsw': rsw, 
+                                  'lsw': lsw, 
+                                  })
 
-    features = pd.concat([l_bow, r_bow, features])
+#    features = pd.concat([l_bow, r_bow, features])
 
     print(features)
     X = np.array(features)
-    X2 = np.array(bow_features)
-    return X2
+#    X2 = np.array(bow_features)
+    return X
 
 
 ##################################
