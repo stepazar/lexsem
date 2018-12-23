@@ -150,13 +150,14 @@ def majority_baseline(p):
 
 
 ##################################
-##################################
-def mfs_baseline(p):
+
+def mfs_baseline_aria(p):
+    #Aria
     '''Most frequent sense baseline.
        The baseline assigns the most frequent sense to each word in a pair
-       and based on wordnet finds out thee semantic relation between those senses
-    '''    
-    l_synsets = wn.synsets(p.lw) 
+       and based on wordnet finds out thee semantic relation between those senses'''    
+    counter = 0
+    l_synsets = wn.synsets(p.lw)
     r_synsets = wn.synsets(p.rw)
     # if not possible to find a MFS than output most frequent class
     if not (l_synsets or r_synsets):
@@ -164,24 +165,77 @@ def mfs_baseline(p):
     # assign the first synset sense (as it is the most frequent)
     l_ss = l_synsets[0]
     r_ss = r_synsets[0]
-
-    if l_ss == r_ss:
+    if l_ss in r_synsets:
         return 'equivalence' 
     # check hypernyms and hyponyms 
     #FIXME (only one step) no recursion
-    if r_ss in l_ss.hypernyms():
-        return 'forward_entailment'
-    if l_ss in r_ss.hypernyms():
-        return 'reverse_entailment' 
+    for i in range(len(l_ss.hypernym_paths())):
+        if r_ss in l_ss.hypernym_paths()[i]:
+            return 'forward_entailment'
+
+    for i in range(len(r_ss.hypernym_paths())):
+        if l_ss in r_ss.hypernym_paths()[i]:
+            return 'reverse_entailment'
     # they are siblings
     if set(l_ss.lowest_common_hypernyms(r_ss)) & set(l_ss.hypernyms()):
+        # print set(l_ss.lowest_common_hypernyms(r_ss)) , set(l_ss.hypernyms())
+        return 'alternation'
+    if set(r_ss.lowest_common_hypernyms(l_ss)) & set(r_ss.hypernyms()):
+        # print set(l_ss.lowest_common_hypernyms(r_ss)) , set(l_ss.hypernyms())
         return 'alternation'
     # other way related
     # FIXME only holonyms used
-    if l_ss in r_ss.member_holonyms() or r_ss in l_ss.member_holonyms():
-        return 'other-related'
-    # fall-back on the most frequent relation
-    return 'independent'
+    for i in range(len(l_synsets)):
+        for j in range(len(r_synsets)):
+            if l_synsets[i] in r_synsets[j].member_holonyms() or r_synsets[j] in l_synsets[i].member_holonyms():
+                return 'other-related'
+    for i in range(len(l_synsets)):
+        for j in range(len(r_synsets)):
+            if l_synsets[i] in r_synsets[j].part_meronyms() or r_synsets[j] in l_synsets[i].part_meronyms():
+                return 'other-related'
+    for i in range(len(l_synsets)):
+        for j in range(len(r_synsets)):
+            if l_synsets[i] in r_synsets[j].substance_meronyms() or r_synsets[j] in l_synsets[i].substance_meronyms():
+                return 'other-related'
+    for i in range(len(l_synsets)):
+        for j in range(len(r_synsets)):
+            if l_synsets[i] in r_synsets[j].entailments() or r_synsets[j] in l_synsets[i].entailments():
+                return 'other-related'    
+ 
+    return 'independent' 
+
+##################################
+# def mfs_baseline(p):
+#     '''Most frequent sense baseline.
+#        The baseline assigns the most frequent sense to each word in a pair
+#        and based on wordnet finds out thee semantic relation between those senses
+#     '''    
+#     l_synsets = wn.synsets(p.lw) 
+#     r_synsets = wn.synsets(p.rw)
+#     # if not possible to find a MFS than output most frequent class
+#     if not (l_synsets or r_synsets):
+#         return 'independent'
+#     # assign the first synset sense (as it is the most frequent)
+#     l_ss = l_synsets[0]
+#     r_ss = r_synsets[0]
+
+#     if l_ss == r_ss:
+#         return 'equivalence' 
+#     # check hypernyms and hyponyms 
+#     #FIXME (only one step) no recursion
+#     if r_ss in l_ss.hypernyms():
+#         return 'forward_entailment'
+#     if l_ss in r_ss.hypernyms():
+#         return 'reverse_entailment' 
+#     # they are siblings
+#     if set(l_ss.lowest_common_hypernyms(r_ss)) & set(l_ss.hypernyms()):
+#         return 'alternation'
+#     # other way related
+#     # FIXME only holonyms used
+#     if l_ss in r_ss.member_holonyms() or r_ss in l_ss.member_holonyms():
+#         return 'other-related'
+#     # fall-back on the most frequent relation
+#     return 'independent'
 
 
 ##################################
@@ -439,7 +493,7 @@ if __name__ == '__main__':
         sys.exit()
 
     # baseline + our systems
-    systems = {'s': 'stepan', 'f': 'frida', 'mfs': 'mfs_baseline', 'maj': 'majority_baseline'}
+    systems = {'s': 'stepan', 'f': 'frida', 'mfs': 'mfs_baseline_aria', 'maj': 'majority_baseline'}
     if args.base:
         baseline = globals()[systems[args.base]]
         if args.train:
