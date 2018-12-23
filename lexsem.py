@@ -34,6 +34,7 @@ from sklearn.ensemble import RandomForestClassifier, AdaBoostClassifier
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.svm import SVC
 from sklearn.preprocessing import LabelEncoder
+from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
 
 
 
@@ -54,7 +55,7 @@ def parse_arguments():
         '--stats', default='', metavar='PATH',
         help='Print only data stats')
     parser.add_argument(
-        '--base', default='', choices=['mfs', 'maj', 'f', 's'], metavar='[mfs, maj, f, s]',
+        '--base', default='', choices=['mfs', 'maj', 'f', 's', 'a'], metavar='[mfs, maj, f, s, a]',
         help='Baseline classifier')
     parser.add_argument(
         '--ml', default = '', choices=['ml'], metavar = '[ml]',
@@ -150,12 +151,44 @@ def majority_baseline(p):
 
 
 ##################################
-
-def mfs_baseline_aria(p):
-    #Aria
+def mfs_baseline(p):
     '''Most frequent sense baseline.
        The baseline assigns the most frequent sense to each word in a pair
-       and based on wordnet finds out thee semantic relation between those senses'''    
+       and based on wordnet finds out thee semantic relation between those senses
+    '''    
+    l_synsets = wn.synsets(p.lw) 
+    r_synsets = wn.synsets(p.rw)
+    # if not possible to find a MFS than output most frequent class
+    if not (l_synsets or r_synsets):
+        return 'independent'
+    # assign the first synset sense (as it is the most frequent)
+    l_ss = l_synsets[0]
+    r_ss = r_synsets[0]
+    if l_ss == r_ss:
+        return 'equivalence' 
+    # check hypernyms and hyponyms 
+    #FIXME (only one step) no recursion
+    if r_ss in l_ss.hypernyms():
+        return 'forward_entailment'
+    if l_ss in r_ss.hypernyms():
+        return 'reverse_entailment' 
+    # they are siblings
+    if set(l_ss.lowest_common_hypernyms(r_ss)) & set(l_ss.hypernyms()):
+        return 'alternation'
+    # other way related
+    # FIXME only holonyms used
+    if l_ss in r_ss.member_holonyms() or r_ss in l_ss.member_holonyms():
+        return 'other-related'
+    # fall-back on the most frequent relation
+    return 'independent' 
+    
+    
+##################################
+def aria(p):
+    '''Most frequent sense baseline.
+       The baseline assigns the most frequent sense to each word in a pair
+       and based on wordnet finds out thee semantic relation between those senses
+    '''    
     counter = 0
     l_synsets = wn.synsets(p.lw)
     r_synsets = wn.synsets(p.rw)
@@ -172,7 +205,6 @@ def mfs_baseline_aria(p):
     for i in range(len(l_ss.hypernym_paths())):
         if r_ss in l_ss.hypernym_paths()[i]:
             return 'forward_entailment'
-
     for i in range(len(r_ss.hypernym_paths())):
         if l_ss in r_ss.hypernym_paths()[i]:
             return 'reverse_entailment'
@@ -184,7 +216,6 @@ def mfs_baseline_aria(p):
         # print set(l_ss.lowest_common_hypernyms(r_ss)) , set(l_ss.hypernyms())
         return 'alternation'
     # other way related
-    # FIXME only holonyms used
     for i in range(len(l_synsets)):
         for j in range(len(r_synsets)):
             if l_synsets[i] in r_synsets[j].member_holonyms() or r_synsets[j] in l_synsets[i].member_holonyms():
@@ -203,39 +234,6 @@ def mfs_baseline_aria(p):
                 return 'other-related'    
  
     return 'independent' 
-
-##################################
-# def mfs_baseline(p):
-#     '''Most frequent sense baseline.
-#        The baseline assigns the most frequent sense to each word in a pair
-#        and based on wordnet finds out thee semantic relation between those senses
-#     '''    
-#     l_synsets = wn.synsets(p.lw) 
-#     r_synsets = wn.synsets(p.rw)
-#     # if not possible to find a MFS than output most frequent class
-#     if not (l_synsets or r_synsets):
-#         return 'independent'
-#     # assign the first synset sense (as it is the most frequent)
-#     l_ss = l_synsets[0]
-#     r_ss = r_synsets[0]
-
-#     if l_ss == r_ss:
-#         return 'equivalence' 
-#     # check hypernyms and hyponyms 
-#     #FIXME (only one step) no recursion
-#     if r_ss in l_ss.hypernyms():
-#         return 'forward_entailment'
-#     if l_ss in r_ss.hypernyms():
-#         return 'reverse_entailment' 
-#     # they are siblings
-#     if set(l_ss.lowest_common_hypernyms(r_ss)) & set(l_ss.hypernyms()):
-#         return 'alternation'
-#     # other way related
-#     # FIXME only holonyms used
-#     if l_ss in r_ss.member_holonyms() or r_ss in l_ss.member_holonyms():
-#         return 'other-related'
-#     # fall-back on the most frequent relation
-#     return 'independent'
 
 
 ##################################
@@ -272,7 +270,9 @@ def frida(p):
         label = 'alternation'
     # other way related
     # holonyms and meronyms
-    elif l_ss in r_ss.member_holonyms() or r_ss in l_ss.member_holonyms() or l_ss in r_ss.part_meronyms() or r_ss in l_ss.substance_meronyms():
+    elif l_ss in r_ss.member_holonyms() or r_ss in l_ss.member_holonyms() \
+    or l_ss in r_ss.part_meronyms() or r_ss in l_ss.part_meronyms() \
+    or l_ss in r_ss.substance_meronyms() or r_ss in l_ss.substance_meronyms():
         label = 'other-related'
     # fall-back on the most frequent relation
     elif label == "":
@@ -371,14 +371,19 @@ def features(X):
     holonyms = []
     meronyms = []
     confidence = []
+    l_bow = []
+    r_bow = []
 
     for pair in X:
-        #l_ss = wn.synsets(pair.lw)[0]
-        #r_ss = wn.synsets(pair.rw)[0]
-        l_ss = find_synset(pair.ls, pair.lw, pair.lsw)
-        r_ss = find_synset(pair.rs, pair.rw, pair.lsw)
-        # label according to baseline
-        labels.append(mfs_baseline(pair))
+        l_ss = wn.synsets(pair.lw)[0]
+        r_ss = wn.synsets(pair.rw)[0]
+        #l_ss = find_synset(pair.ls, pair.lw, pair.lsw)
+        #r_ss = find_synset(pair.rs, pair.rw, pair.rsw)
+        # bag of words of context sentence
+        l_bow.append(pair.ls)
+        r_bow.append(pair.rs)
+        # label according to aria's classification
+        labels.append(aria(pair))
         # confidence of relation
         confidence.append(pair.cnf)
         if l_ss == r_ss:
@@ -399,12 +404,14 @@ def features(X):
             siblings.append(1)
         else:
             siblings.append(0)
-        # holonyms and meronyms
+        # holonyms
         if l_ss in r_ss.member_holonyms() or r_ss in l_ss.member_holonyms():
             holonyms.append(1)
         else:
             holonyms.append(0)
-        if l_ss in r_ss.member_meronyms() or r_ss in l_ss.member_meronyms():
+        # meronyms
+        if l_ss in r_ss.substance_meronyms() or r_ss in l_ss.substance_meronyms() \
+        or l_ss in r_ss.part_meronyms() or r_ss in l_ss.part_meronyms():
             meronyms.append(1)
         else:
             meronyms.append(0)
@@ -414,7 +421,14 @@ def features(X):
             similarity = 0.5
         similarities.append(similarity)
 
+	# bag of words
+    l_bow = TfidfVectorizer().fit_transform(l_bow)
+    r_bow = TfidfVectorizer().fit_transform(r_bow)
+    l_bow = pd.DataFrame(l_bow.toarray())
+    r_bow = pd.DataFrame(r_bow.toarray())
+
     labels = LabelEncoder().fit_transform(labels) # change categorical variable to numbers
+
     features = pd.DataFrame(data={'labels': labels, 
                                   'confidence': confidence, 
                                   'equivalence': equivalence,
@@ -424,8 +438,11 @@ def features(X):
                                   'holonyms': holonyms, 
                                   'meronyms': meronyms, 
                                   'similarity': similarities})
-    X = np.array(features)
 
+    features = pd.concat([l_bow, r_bow, features])
+
+    print(features)
+    X = np.array(features)
     return X
 
 
@@ -493,7 +510,7 @@ if __name__ == '__main__':
         sys.exit()
 
     # baseline + our systems
-    systems = {'s': 'stepan', 'f': 'frida', 'mfs': 'mfs_baseline_aria', 'maj': 'majority_baseline'}
+    systems = {'s': 'stepan', 'f': 'frida', 'a': 'aria', 'mfs': 'mfs_baseline', 'maj': 'majority_baseline'}
     if args.base:
         baseline = globals()[systems[args.base]]
         if args.train:
